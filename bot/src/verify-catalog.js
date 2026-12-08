@@ -134,11 +134,17 @@ if (process.argv[1] && process.argv[1].endsWith('verify-catalog.js')) {
   // that pattern is visible is this log.
   for (const note of notes) console.log(`Note: ${note}`);
 
+  // On GitHub the same lines also become annotations: they show on the run's
+  // page without signing in, where the log itself does not.
+  const annotate = process.env.GITHUB_ACTIONS === 'true';
+
   if (ok) {
     console.log('The refreshed catalogue is good; publishing.');
+    if (annotate) for (const note of notes) console.log(`::warning::${note}`);
   } else {
     console.error('Refusing to publish a degraded catalogue:\n');
     for (const problem of problems) console.error(`  - ${problem}`);
+    if (annotate) for (const problem of problems) console.log(`::error::${problem}`);
     console.error('\nNothing was committed. The published catalogue is unchanged.');
     process.exitCode = 1;
   }

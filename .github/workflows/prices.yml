@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 40
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.publish_first.outputs.page_url || steps.deployment.outputs.page_url }}
 
     steps:
       - uses: actions/checkout@v7
@@ -120,8 +120,26 @@ jobs:
         with:
           path: dist
 
+      # The upload and the publish share this job, so the publish used to start
+      # the same second the upload ended, before GitHub listed the new artifact
+      # ("No artifacts named github-pages" — about one night in three from
+      # 22.11.2026). It waits a little first, then retries once after a longer
+      # wait; a publish that fails both times still fails the run.
+      - name: Let GitHub list the upload
+        run: sleep 20
+
       - name: Publish
+        id: publish_first
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before publishing again
+        if: steps.publish_first.outcome == 'failure'
+        run: sleep 60
+
+      - name: Publish (second attempt)
         id: deployment
+        if: steps.publish_first.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
       # One small commit a night, in the owner's name, so the repository shows
