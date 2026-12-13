@@ -146,6 +146,11 @@ async function collectChainFiles(config, args, chains) {
         results.push({ chain, ...fetched, ok: true, fromCache: false });
       } catch (error) {
         log(`${chain.displayName}: נכשל — ${error.message}`);
+        // On GitHub this also shows on the run's page, which unlike the log
+        // can be read without signing in.
+        if (process.env.GITHUB_ACTIONS === 'true') {
+          console.log(`::warning::${chain.displayName}: ${error.message.replace(/\r?\n/g, ' ')}`);
+        }
         results.push({ chain, ok: false, error: error.message });
       }
     };

@@ -17,6 +17,12 @@ export async function newPage(browser) {
   page.setDefaultTimeout(NAV_TIMEOUT);
   page.setDefaultNavigationTimeout(NAV_TIMEOUT);
   await page.setExtraHTTPHeaders({ 'Accept-Language': 'he-IL,he;q=0.9' });
+  // Headless Chrome names itself "HeadlessChrome", which sites behind
+  // Cloudflare are quick to turn away. It is the same browser either way.
+  // `browser` may be a browser context (each lane has one), which has no
+  // user agent of its own; its browser does.
+  const owner = typeof browser.userAgent === 'function' ? browser : browser.browser();
+  await page.setUserAgent((await owner.userAgent()).replace('HeadlessChrome', 'Chrome'));
   return page;
 }
 
@@ -29,7 +35,7 @@ export async function newPage(browser) {
  * page, but they are public, so Node fetches them directly.
  */
 export async function downloadFile(page, url, destPath) {
-  const sameOrigin = new URL(url).origin === new URL(page.url()).origin;
+  const sameOrigin = page !== null && new URL(url).origin === new URL(page.url()).origin;
 
   // These files are tens of megabytes over a connection the portal is in no
   // hurry to keep open, so a dropped socket part-way through is ordinary. One

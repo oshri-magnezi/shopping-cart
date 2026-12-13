@@ -26,6 +26,80 @@ async function openPortal(page) {
   await page.waitForSelector('table', { timeout: 30_000 });
 }
 
+const decode = (text) =>
+  text
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * The file table from the listing's HTML, as readPage returns it. The page
+ * is rendered on the server, so no browser is needed to read it.
+ */
+export function parseListing(html) {
+  return html
+    .split(/<tr[\s>]/i)
+    .slice(1)
+    .map((row) => {
+      const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => decode(m[1]));
+      const href = row.match(/href="(https:\/\/[^"]*blob\.core\.windows\.net[^"]*)"/i)?.[1];
+      if (cells.length < 3 || !href) return null;
+      return { storeCode: cells[1], name: cells[2], href: href.replace(/&amp;/g, '&') };
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Reads the listing straight over HTTPS, like any visitor's browser would.
+ * Tried before the headless browser: GitHub's servers are a datacenter, and
+ * Cloudflare in front of this portal turned the headless browser away there
+ * every night from November 2026, while the same portal answers a plain
+ * request from anywhere.
+ */
+function directLister() {
+  return async (pageNumber, type) => {
+    const response = await fetch(`${PORTAL}/Prices?p=${pageNumber}&t=${type}`, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'he-IL,he;q=0.9',
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      const blocked = response.headers.get('cf-mitigated') ? ' (נחסם ע"י Cloudflare)' : '';
+      throw new Error(`HTTP ${response.status}${blocked}`);
+    }
+    return parseListing(await response.text());
+  };
+}
+
+/**
+ * How the file table is read: directly if the portal allows it, through the
+ * headless browser if not. `page` is null on the direct route.
+ */
+async function openListing(browser, log) {
+  const direct = directLister();
+  try {
+    const stores = await direct(1, TYPE_STORES);
+    if (stores.length > 0) return { read: direct, page: null };
+    throw new Error('הרשימה חזרה ריקה');
+  } catch (error) {
+    log?.(`${CHAIN_NAME}: קריאה ישירה נכשלה (${error.message}) — עובר לדפדפן`);
+  }
+  const page = await newPage(browser);
+  try {
+    await openPortal(page);
+  } catch (error) {
+    await page.close().catch(() => {});
+    throw error;
+  }
+  return { read: (pageNumber, type) => readPage(page, pageNumber, type), page };
+}
+
 /**
  * Reads one page of the file table.
  * Columns are: date | store code | file name | type | size | download link,
@@ -54,8 +128,8 @@ async function readPage(page, pageNumber, type) {
   );
 }
 
-async function resolveStores(page, cacheDir) {
-  const rows = await readPage(page, 1, TYPE_STORES);
+async function resolveStores({ read, page }, cacheDir) {
+  const rows = await read(1, TYPE_STORES);
   const storesRow = newestByName(rows);
   if (!storesRow) throw new Error(`לא נמצא קובץ סניפים בפורטל של ${CHAIN_NAME}`);
 
@@ -65,24 +139,22 @@ async function resolveStores(page, cacheDir) {
 }
 
 export async function listStores(browser, { cacheDir }) {
-  const page = await newPage(browser);
+  const listing = await openListing(browser);
   try {
-    await openPortal(page);
     // Awaited, not returned bare: the finally below would otherwise close the
     // page while this promise is still driving it.
-    return await resolveStores(page, cacheDir);
+    return await resolveStores(listing, cacheDir);
   } finally {
-    await page.close();
+    await listing.page?.close();
   }
 }
 
 export async function fetchHaziHinam({ browser, city, storeOverride, cacheDir, log }) {
-  const page = await newPage(browser);
+  log(`${CHAIN_NAME}: נפתח הפורטל`);
+  const listing = await openListing(browser, log);
+  const { page } = listing;
   try {
-    log(`${CHAIN_NAME}: נפתח הפורטל`);
-    await openPortal(page);
-
-    const stores = await resolveStores(page, cacheDir);
+    const stores = await resolveStores(listing, cacheDir);
     const picked = pickStore(stores, city, storeOverride);
     if (!picked) throw storeNotFoundError('hazihinam', CHAIN_NAME, city);
 
@@ -92,7 +164,7 @@ export async function fetchHaziHinam({ browser, city, storeOverride, cacheDir, l
     // Walk the paged listing until this branch's full catalogue turns up.
     const candidates = [];
     for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
-      const rows = await readPage(page, pageNumber, TYPE_PRICES);
+      const rows = await listing.read(pageNumber, TYPE_PRICES);
       if (rows.length === 0) break;
 
       candidates.push(
@@ -118,7 +190,7 @@ export async function fetchHaziHinam({ browser, city, storeOverride, cacheDir, l
     try {
       const promoRows = [];
       for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
-        const rows = await readPage(page, pageNumber, TYPE_PROMOS);
+        const rows = await listing.read(pageNumber, TYPE_PROMOS);
         if (rows.length === 0) break;
         promoRows.push(
           ...rows.filter(
@@ -147,6 +219,6 @@ export async function fetchHaziHinam({ browser, city, storeOverride, cacheDir, l
       viaOnline,
     };
   } finally {
-    await page.close();
+    await page?.close();
   }
 }
