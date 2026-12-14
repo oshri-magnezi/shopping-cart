@@ -20,14 +20,24 @@ function Write-Log($text) {
 
 try {
   Set-Location $repo
+  # git and node report progress on stderr even when they succeed; under
+  # 'Stop', Windows PowerShell would treat that as a failure. Success is
+  # judged by their exit codes below instead.
+  $ErrorActionPreference = 'Continue'
   $summary = & node bot/src/hazihinam-feed.js $listing 2>&1
   if ($LASTEXITCODE -ne 0) { throw "reading the list failed: $summary" }
 
   $blob = (& git hash-object -w $listing).Trim()
-  $tree = ("100644 blob $blob`tlisting.json" | & git mktree).Trim()
+  # The tree is built in an index file of its own, never the repository's.
+  # (Piping a line into git mktree instead adds Windows' \r to the file name.)
+  $env:GIT_INDEX_FILE = Join-Path $env:TEMP 'hazihinam-feed.index'
+  Remove-Item $env:GIT_INDEX_FILE -ErrorAction SilentlyContinue
+  & git update-index --add --cacheinfo "100644,$blob,listing.json"
+  $tree = (& git write-tree).Trim()
+  Remove-Item Env:GIT_INDEX_FILE
   $commit = (& git commit-tree $tree -m 'Hazi Hinam file list').Trim()
   & git push --quiet --force origin "${commit}:refs/heads/hazihinam-feed" 2>&1 | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+  if ($LASTEXITCODE -ne 0) { throw "git push failed (exit $LASTEXITCODE)" }
 
   Write-Log "published: $summary"
 } catch {
