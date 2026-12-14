@@ -2,7 +2,7 @@
   "city": "תל אביב",
   "chains": [
     { "key": "shufersal", "displayName": "שופרסל", "portal": "shufersal", "onlineStore": "413" },
-    { "key": "hazihinam", "displayName": "חצי חינם", "portal": "hazihinam" },
+    { "key": "hazihinam", "displayName": "חצי חינם", "portal": "hazihinam", "feedUrl": "https://raw.githubusercontent.com/oshri-magnezi/shopping-cart/hazihinam-feed/listing.json" },
     { "key": "ramilevi", "displayName": "רמי לוי", "portal": "cerberus", "username": "RamiLevi", "onlineStore": "039" },
     { "key": "yohananof", "displayName": "יוחננוף", "portal": "cerberus", "username": "yohananof" },
     { "key": "osherad", "displayName": "אושר עד", "portal": "cerberus", "username": "osherad" },

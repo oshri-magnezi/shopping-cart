@@ -12,7 +12,12 @@ import { createCerberusFetcher } from './fetch/cerberus.js';
 const PORTALS = {
   shufersal: () => ({ fetcher: fetchShufersal, listStores: shufersalStores }),
   victory: () => ({ fetcher: fetchVictory, listStores: victoryStores }),
-  hazihinam: () => ({ fetcher: fetchHaziHinam, listStores: haziHinamStores }),
+  // feedUrl: the file list published from a machine in Israel, used when the
+  // portal will not answer (it serves Israeli addresses only).
+  hazihinam: ({ feedUrl }) => ({
+    fetcher: (options) => fetchHaziHinam({ ...options, feedUrl }),
+    listStores: (browser, options) => haziHinamStores(browser, { ...options, feedUrl }),
+  }),
   cerberus: (entry) => createCerberusFetcher(entry),
 };
 
